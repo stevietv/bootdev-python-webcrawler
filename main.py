@@ -1,5 +1,7 @@
 import sys
 import requests
+from crawl import crawl_page
+
 
 def main():
     args = sys.argv
@@ -14,22 +16,11 @@ def main():
     base_url = args[1]
     print(f"starting crawl of: {base_url}")
 
-    html = get_html(base_url)
-    print(html)
+    results = crawl_page(base_url)
 
-def get_html(url: str) -> str:
-    try:
-        r = requests.get(url, headers={"User-Agent": "BootCrawler/1.0"})
-    except Exception as e:
-        raise Exception(f"network error while fetching {url}: {e}")
-
-    if r.status_code >= 400:
-        raise Exception(f"HTTP Error -  status code: {r.status_code} {r.reason}")
-
-    if r.headers["content-type"] != "text/html":
-        raise Exception(f"bad content type: {r.headers['content-type']}")
-
-    return r.text
+    print(f"{len(results)} pages found")
+    for result in results.values():
+        print(f"- {result['url']}: {len(result['outgoing_links'])} outgoing links")
 
 if __name__ == "__main__":
     main()

@@ -1,8 +1,9 @@
-from urllib.parse import urlsplit, urljoin
+from urllib.parse import urlparse, urljoin
+import requests
 from bs4 import BeautifulSoup
 def normalize_url(input_url: str) -> str:
-    url = urlsplit(input_url)
-    normalized_url = url.hostname + url.path.rstrip("/")
+    url = urlparse(input_url)
+    normalized_url = url.netloc + url.path.rstrip("/")
     return normalized_url.lower()
 
 def get_heading_from_html(html):
@@ -61,3 +62,41 @@ def extract_page_data(html, page_url):
         "image_urls": get_images_from_html(html, page_url),
     }
 
+def get_html(url: str) -> str:
+    try:
+        r = requests.get(url, headers={"User-Agent": "BootCrawler/1.0"})
+    except Exception as e:
+        raise Exception(f"network error while fetching {url}: {e}")
+
+    if r.status_code >= 400:
+        raise Exception(f"HTTP Error -  status code: {r.status_code} {r.reason}")
+
+    if not "text/html" in r.headers["content-type"]:
+        raise Exception(f"bad content type: {r.headers['content-type']}")
+
+    return r.text
+
+def crawl_page(base_url, current_url=None, page_data=None):
+    if current_url is None:
+        current_url = base_url
+    if page_data is None:
+        page_data = {}
+    if urlparse(base_url).netloc != urlparse(current_url).netloc:
+        return page_data
+
+    normalized_url = normalize_url(current_url)
+
+    if normalized_url in page_data:
+        return page_data
+
+    html = get_html(current_url)
+
+    if html is None:
+        return page_data
+
+    page_object = extract_page_data(html, current_url)
+    page_data[normalized_url] = page_object
+    for link in page_object["outgoing_links"]:
+        crawl_page(base_url, link, page_data)
+
+    return page_data
