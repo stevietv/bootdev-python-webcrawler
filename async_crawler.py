@@ -1,0 +1,77 @@
+import asyncio
+import aiohttp
+from urllib.parse import urlparse
+from crawl import extract_page_data, normalize_url, get_urls_from_html
+class AsyncCrawler:
+    def __init__(self, base_url):
+        self.base_url = base_url
+        self.base_domain = urlparse(base_url).netloc
+        self.page_data = {}
+        self.lock = asyncio.Lock()
+        self.max_concurrency = 5
+        self.semaphore = asyncio.Semaphore(self.max_concurrency)
+        self.session: aiohttp.ClientSession | None = None
+
+
+    async def __aenter__(self):
+        self.session = aiohttp.ClientSession()
+        return self
+
+    async def __aexit__(self, exc_type, exc_val, exc_tb):
+        assert self.session is not None
+        await self.session.close()
+
+    async def add_page_visit(self, normalized_url):
+        async with self.lock:
+            if normalized_url in self.page_data:
+                return False
+            return True
+        return None
+
+    async def get_html(self, url: str) -> str:
+        assert self.session is not None
+        async with self.session.get(url, headers={"User-Agent": "BootCrawler/1.0"}) as r:
+            if r.status >= 400:
+                raise Exception(f"HTTP Error -  status code: {r.status_code} {r.reason}")
+
+            if not "text/html" in r.headers["content-type"]:
+                raise Exception(f"bad content type: {r.headers['content-type']}")
+
+            return await r.text()
+        return None
+
+    async def crawl_page(self, current_url):
+        if urlparse(current_url).netloc != self.base_domain:
+            return
+
+        normalized_url = normalize_url(current_url)
+
+        is_new_page = await self.add_page_visit(normalized_url)
+
+        if not is_new_page:
+            return
+
+        async with self.semaphore:
+            html = await self.get_html(current_url)
+            if html is None:
+                return
+
+            page_object = extract_page_data(html, current_url)
+            async with self.lock:
+                self.page_data[normalized_url] = page_object
+
+        tasks = []
+        for link in get_urls_from_html(html, self.base_url):
+            tasks.append(asyncio.create_task(self.crawl_page(link)))
+
+        await asyncio.gather(*tasks)
+
+    async def crawl(self):
+        await self.crawl_page(self.base_url)
+        return self.page_data
+
+async def crawl_site_async(base_url):
+    async with AsyncCrawler(base_url) as crawler:
+        await crawler.crawl()
+        return crawler.page_data
+    return None
