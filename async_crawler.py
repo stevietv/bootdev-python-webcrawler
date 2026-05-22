@@ -73,7 +73,6 @@ class AsyncCrawler:
             return
 
         async with self.semaphore:
-            print(f"Crawling {current_url} (Active: {self.max_concurrency - self.semaphore._value})")
             html = await self.get_html(current_url)
             if html is None:
                 return
